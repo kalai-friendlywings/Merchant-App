@@ -369,4 +369,144 @@ class NotificationSerializer(serializers.ModelSerializer):
         read_only_fields = ['message', 'created_at', 'product', 'product_name']
 
 
+# ---------------------- NEW: SmartAddSelection Serializer -------------------
+class SmartAddSelectionSerializer(serializers.ModelSerializer):
+    master_product = MasterProductSerializer(read_only=True)
+
+    class Meta:
+        model = SmartAddSelection
+        fields = ['id', 'master_product', 'added_at']
+
+
+# ---------------------- NEW: Public Shop/Product Serializers ----------------
+
+def _absolute_url_or_none(request, image_field):
+    if request and image_field and hasattr(image_field, 'url'):
+        return request.build_absolute_uri(image_field.url)
+    return None
+
+class PublicShopSerializer(serializers.ModelSerializer):
+    merchant_id = serializers.IntegerField(source='merchant.id', read_only=True)
+    profile_image_url = serializers.SerializerMethodField()
+    banner_image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MerchantProfile
+        fields = [
+            'merchant_id', 'business_name', 'category', 'address', 'city', 'pincode',
+            'latitude', 'longitude', 'profile_image_url', 'banner_image_url'
+        ]
+
+    def get_profile_image_url(self, obj):
+        return _absolute_url_or_none(self.context.get('request'), obj.profile_image)
+
+    def get_banner_image_url(self, obj):
+        return _absolute_url_or_none(self.context.get('request'), obj.banner_image)
+
+
+class PublicProductSerializer(serializers.ModelSerializer):
+    merchant_id = serializers.IntegerField(source='merchant.id', read_only=True)
+    category_name = serializers.CharField(source='category.name', read_only=True)
+    image_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Product
+        fields = [
+            'id', 'merchant_id', 'name', 'description', 'original_price', 'discount_price',
+            'category_name', 'image_url'
+        ]
+
+    def get_image_url(self, obj):
+        return _absolute_url_or_none(self.context.get('request'), obj.image)
+
+
+# ---------------------- NEW: Order Serializers ------------------------------
+from .models import Order, OrderItem  # deferred import after class definitions above
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    product_name = serializers.CharField(source='product.name', read_only=True)
+
+    class Meta:
+        model = OrderItem
+        fields = ['id', 'product', 'product_name', 'quantity', 'unit_price', 'line_total']
+        read_only_fields = ['unit_price', 'line_total']
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    items = OrderItemSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'merchant', 'customer_name', 'customer_phone', 'customer_email',
+            'pickup_datetime', 'status', 'total_amount', 'items', 'created_at'
+        ]
+        read_only_fields = ['merchant', 'total_amount', 'created_at']
+
+
+class CustomerOrderItemInputSerializer(serializers.Serializer):
+    product_id = serializers.IntegerField()
+    quantity = serializers.IntegerField(min_value=1)
+
+
+class CustomerOrderCreateSerializer(serializers.Serializer):
+    merchant_id = serializers.IntegerField()
+    customer_name = serializers.CharField(max_length=255)
+    customer_phone = serializers.CharField(max_length=20)
+    customer_email = serializers.EmailField(required=False, allow_blank=True)
+    pickup_datetime = serializers.DateTimeField(required=False, allow_null=True)
+    items = CustomerOrderItemInputSerializer(many=True)
+
+    def validate(self, data):
+        # Validate merchant
+        try:
+            merchant = Merchant.objects.get(id=data['merchant_id'])
+        except Merchant.DoesNotExist:
+            raise serializers.ValidationError({'merchant_id': 'Invalid merchant'})
+
+        # Validate products belong to this merchant
+        product_ids = [i['product_id'] for i in data['items']]
+        products = Product.objects.filter(id__in=product_ids, merchant=merchant)
+        if products.count() != len(product_ids):
+            raise serializers.ValidationError({'items': 'One or more products are invalid for this merchant'})
+
+        data['merchant'] = merchant
+        data['products_by_id'] = {p.id: p for p in products}
+        return data
+
+    def create(self, validated_data):
+        from decimal import Decimal
+        merchant = validated_data['merchant']
+        items_input = validated_data['items']
+        pickup_datetime = validated_data.get('pickup_datetime')
+
+        order = Order.objects.create(
+            merchant=merchant,
+            customer_name=validated_data['customer_name'],
+            customer_phone=validated_data['customer_phone'],
+            customer_email=validated_data.get('customer_email') or '',
+            pickup_datetime=pickup_datetime,
+            status=Order.Status.SCHEDULED if pickup_datetime else Order.Status.PENDING,
+            total_amount=Decimal('0.00'),
+        )
+
+        total = Decimal('0.00')
+        for item in items_input:
+            product = validated_data['products_by_id'][item['product_id']]
+            unit_price = product.discount_price or product.original_price
+            line_total = unit_price * item['quantity']
+            OrderItem.objects.create(
+                order=order,
+                product=product,
+                quantity=item['quantity'],
+                unit_price=unit_price,
+                line_total=line_total,
+            )
+            total += line_total
+
+        order.total_amount = total
+        order.save(update_fields=['total_amount'])
+        return order
+
+
 

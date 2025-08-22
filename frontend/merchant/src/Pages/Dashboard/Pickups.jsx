@@ -1,50 +1,78 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, Container, Table, Badge } from 'react-bootstrap';
-
-const pickupData = [
-  { id: 1, customer: 'Arun Kumar', product: 'Wireless Mouse', date: '2025-05-06', status: 'Scheduled' },
-  { id: 2, customer: 'Divya R', product: 'Laptop Stand', date: '2025-05-07', status: 'Pending' },
-  { id: 3, customer: 'Karthik M', product: 'USB-C Charger', date: '2025-05-07', status: 'Completed' },
-];
+import api from '../../services/api';
 
 const statusVariant = {
-  Scheduled: 'info',
-  Pending: 'warning',
-  Completed: 'success',
+  PENDING: 'warning',
+  SCHEDULED: 'info',
+  COMPLETED: 'success',
+  CANCELLED: 'secondary',
 };
 
 const Pickups = () => {
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    const fetchOrders = async () => {
+      try {
+        const { data } = await api.get('/orders/');
+        if (mounted) setOrders(data);
+      } catch (e) {
+        console.error('Failed to fetch orders', e);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+    fetchOrders();
+    return () => { mounted = false; };
+  }, []);
+
   return (
     <Container fluid className="p-4">
-      <h4 className="mb-4">Scheduled Pickups</h4>
+      <h4 className="mb-4">Orders / Pickups</h4>
       <Card className="border-0 shadow-sm">
         <Card.Body>
-          <Table responsive hover className="align-middle mb-0">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Customer</th>
-                <th>Product</th>
-                <th>Pickup Date</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pickupData.map((pickup, index) => (
-                <tr key={pickup.id || index}>
-                  <td>{pickup.id}</td>
-                  <td>{pickup.customer}</td>
-                  <td>{pickup.product}</td>
-                  <td>{pickup.date}</td>
-                  <td>
-                    <Badge bg={statusVariant[pickup.status] || 'secondary'}>
-                      {pickup.status}
-                    </Badge>
-                  </td>
+          {loading ? (
+            <div>Loading orders...</div>
+          ) : (
+            <Table responsive hover className="align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Customer</th>
+                  <th>Pickup</th>
+                  <th>Status</th>
+                  <th>Total</th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
+              </thead>
+              <tbody>
+                {orders.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="text-center text-muted">No orders yet</td>
+                  </tr>
+                ) : (
+                  orders.map((order) => (
+                    <tr key={order.id}>
+                      <td>{order.id}</td>
+                      <td>
+                        <div className="fw-semibold">{order.customer_name}</div>
+                        <div className="text-muted" style={{ fontSize: '0.85rem' }}>{order.customer_phone}</div>
+                      </td>
+                      <td>{order.pickup_datetime ? new Date(order.pickup_datetime).toLocaleString() : '-'}</td>
+                      <td>
+                        <Badge bg={statusVariant[order.status] || 'secondary'}>
+                          {order.status}
+                        </Badge>
+                      </td>
+                      <td>₹ {Number(order.total_amount).toFixed(2)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </Table>
+          )}
         </Card.Body>
       </Card>
     </Container>

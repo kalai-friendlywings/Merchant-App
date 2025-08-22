@@ -27,9 +27,14 @@ SmartAddProductSerializer,
 BulkSmartAddSerializer,
 PendingProductSerializer, # Added new serializer
 AdminPendingProductApproveSerializer, # Added new serializer
-NotificationSerializer # Added new serializer
+NotificationSerializer, # Added new serializer
+SmartAddSelectionSerializer
 )
 import logging
+
+# NEW imports for public and orders
+from .serializers import PublicShopSerializer, PublicProductSerializer, OrderSerializer, CustomerOrderCreateSerializer
+from .models import Order
 
 logger = logging.getLogger(__name__)
 
@@ -735,3 +740,59 @@ class NotificationViewSet(viewsets.ViewSet):
     def mark_all_as_read(self, request):
         Notification.objects.filter(recipient=request.user, is_read=False).update(is_read=True)
         return Response({"message": "All notifications marked as read."}, status=status.HTTP_200_OK)
+
+
+# ---------------------- NEW: Public Shop & Product Views ---------------------
+class PublicShopListView(generics.ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = PublicShopSerializer
+
+    def get_queryset(self):
+        return MerchantProfile.objects.filter(is_onboarded=True)
+
+
+class PublicShopDetailView(generics.RetrieveAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = PublicShopSerializer
+    lookup_url_kwarg = 'merchant_id'
+
+    def get_object(self):
+        merchant_id = self.kwargs.get(self.lookup_url_kwarg)
+        return MerchantProfile.objects.get(merchant_id=merchant_id, is_onboarded=True)
+
+
+class PublicShopProductsView(generics.ListAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = PublicProductSerializer
+
+    def get_queryset(self):
+        merchant_id = self.kwargs.get('merchant_id')
+        return Product.objects.filter(merchant_id=merchant_id).order_by('-created_at')
+
+
+# ---------------------- NEW: Merchant Orders ViewSet -------------------------
+class OrderViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsAuthenticated]
+    serializer_class = OrderSerializer
+    parser_classes = [parsers.JSONParser]
+
+    def get_queryset(self):
+        qs = Order.objects.filter(merchant=self.request.user).order_by('-created_at')
+        status_param = self.request.query_params.get('status')
+        if status_param:
+            qs = qs.filter(status=status_param)
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save(merchant=self.request.user)
+
+
+# ---------------------- NEW: Customer Order Create API -----------------------
+class CustomerOrderCreateView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = CustomerOrderCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order = serializer.save()
+        return Response({'order_id': order.id, 'status': order.status}, status=status.HTTP_201_CREATED)
