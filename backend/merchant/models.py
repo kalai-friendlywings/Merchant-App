@@ -4,6 +4,10 @@ from django.core.validators import RegexValidator
 from django.conf import settings
 import uuid
 import os
+from django.core.files.base import ContentFile
+import logging
+
+logger = logging.getLogger(__name__)
 
 # ---------------------- Merchant Manager -----------------------
 class MerchantManager(BaseUserManager):
@@ -169,7 +173,7 @@ class SmartAddSelection(models.Model):
 def pending_product_image_upload_path(instance, filename):
     ext = filename.split('.')[-1]
     # Use a UUID for the filename to avoid collisions, store in a dedicated pending folder
-    filename = f"{uuid.uuid4()}.{ext}" 
+    filename = f"{uuid.uuid4()}.{ext}"
     return os.path.join('pending_products', str(instance.merchant.id), filename)
 
 
@@ -181,13 +185,13 @@ class PendingProduct(models.Model):
     original_price = models.DecimalField(max_digits=10, decimal_places=2)
     discount_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True) # Can be null initially
     image = models.ImageField(upload_to=pending_product_image_upload_path, blank=True, null=True)
-    
+
     # Category is set by admin
     category = models.ForeignKey(MasterCategory, on_delete=models.SET_NULL, null=True, blank=True)
-    
+
     is_approved = models.BooleanField(default=False)
     admin_notes = models.TextField(blank=True) # Admin can add notes during review
-    
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -205,13 +209,48 @@ class Notification(models.Model):
     message = models.TextField()
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
-    
+
     # Optional: link notification to a specific product (e.g., approved product)
-    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True) 
-    
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True)
+
     class Meta:
         ordering = ['-created_at']
 
     def __str__(self):
         read_status = "Read" if self.is_read else "Unread"
         return f"Notification for {self.recipient.email}: {self.message[:50]}... ({read_status})"
+
+# ---------------------- NEW: Order Models -------------------
+class Order(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'PENDING', 'Pending'
+        SCHEDULED = 'SCHEDULED', 'Scheduled'
+        COMPLETED = 'COMPLETED', 'Completed'
+        CANCELLED = 'CANCELLED', 'Cancelled'
+
+    merchant = models.ForeignKey(Merchant, on_delete=models.CASCADE, related_name='orders')
+    customer_name = models.CharField(max_length=255)
+    customer_phone = models.CharField(max_length=20)
+    customer_email = models.EmailField(blank=True, default='')
+    pickup_datetime = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Order #{self.id} - {self.customer_name} ({self.get_status_display()})"
+
+
+class OrderItem(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(Product, on_delete=models.PROTECT)
+    quantity = models.PositiveIntegerField()
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    line_total = models.DecimalField(max_digits=10, decimal_places=2)
+
+    def __str__(self):
+        return f"{self.product.name} x {self.quantity}"

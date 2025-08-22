@@ -27,6 +27,13 @@ from .views import (
      # NEW: Pending Products & Notifications
     PendingProductViewSet, # For admin to manage pending products
     NotificationViewSet, # Changed from NotificationAPIView to NotificationViewSettions
+
+    # NEW: Public and Orders
+    PublicShopListView,
+    PublicShopDetailView,
+    PublicShopProductsView,
+    OrderViewSet,
+    CustomerOrderCreateView,
 )
 
 # DRF Router setup for ViewSets
@@ -35,6 +42,7 @@ router.register(r'products', ProductViewSet, basename='product')
 router.register(r'merchant-profile', MerchantProfileViewSet, basename='merchant-profile')
 router.register(r'admin/pending-products', PendingProductViewSet, basename='pending-product') # NEW for admin
 router.register(r'notifications', NotificationViewSet, basename='notification') # NEW: Register NotificationViewSet
+router.register(r'orders', OrderViewSet, basename='order') # NEW: Merchant orders
 
 
 urlpatterns = [
@@ -59,5 +67,13 @@ urlpatterns = [
     path('smart-add/categories/', SmartAddCategoriesView.as_view(), name='smart-add-categories'),
     path('smart-add/products/<int:category_id>/', SmartAddProductsView.as_view(), name='smart-add-products'),
     path('smart-add/bulk-add/', SmartAddBulkAddView.as_view(), name='smart-add-bulk'),
+
+    # Public endpoints
+    path('public/shops/', PublicShopListView.as_view(), name='public-shops'),
+    path('public/shops/<int:merchant_id>/', PublicShopDetailView.as_view(), name='public-shop-detail'),
+    path('public/shops/<int:merchant_id>/products/', PublicShopProductsView.as_view(), name='public-shop-products'),
+
+    # Public orders (customer-facing)
+    path('public/orders/', CustomerOrderCreateView.as_view(), name='public-order-create'),
 
 ]
